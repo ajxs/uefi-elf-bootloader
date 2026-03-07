@@ -192,9 +192,8 @@ VOID print_elf_file_info(IN VOID* const header_ptr,
  * read_elf_file
  */
 EFI_STATUS read_elf_file(IN EFI_FILE* const kernel_img_file,
-	IN Elf_File_Class const file_class,
-	OUT VOID** kernel_header_buffer,
-	OUT VOID** kernel_program_headers_buffer)
+	OUT Elf64_Ehdr** kernel_header_buffer,
+	OUT Elf64_Phdr** kernel_program_headers_buffer)
 {
 	/** The number of bytes to read into the read buffers. */
 	UINTN buffer_read_size = 0;
@@ -216,14 +215,7 @@ EFI_STATUS read_elf_file(IN EFI_FILE* const kernel_img_file,
 		return status;
 	}
 
-	if(file_class == ELF_FILE_CLASS_32) {
-		buffer_read_size = sizeof(Elf32_Ehdr);
-	} else if(file_class == ELF_FILE_CLASS_64) {
-		buffer_read_size = sizeof(Elf64_Ehdr);
-	} else {
-		debug_print_line(L"Error: Invalid file class\n");
-		return EFI_INVALID_PARAMETER;
-	}
+	buffer_read_size = sizeof(Elf64_Ehdr);
 
 	#ifdef DEBUG
 		debug_print_line(L"Debug: Allocating '0x%lx' for ", buffer_read_size);
@@ -252,16 +244,9 @@ EFI_STATUS read_elf_file(IN EFI_FILE* const kernel_img_file,
 		return status;
 	}
 
-
-	if(file_class == ELF_FILE_CLASS_32) {
-		program_headers_offset = ((Elf32_Ehdr*)*kernel_header_buffer)->e_phoff;
-		buffer_read_size = sizeof(Elf32_Phdr) *
-			((Elf32_Ehdr*)*kernel_header_buffer)->e_phnum;
-	} else if(file_class == ELF_FILE_CLASS_64) {
-		program_headers_offset = ((Elf64_Ehdr*)*kernel_header_buffer)->e_phoff;
-		buffer_read_size = sizeof(Elf64_Phdr) *
-			((Elf64_Ehdr*)*kernel_header_buffer)->e_phnum;
-	}
+	program_headers_offset = (*kernel_header_buffer)->e_phoff;
+	buffer_read_size = sizeof(Elf64_Phdr) *
+		(*kernel_header_buffer)->e_phnum;
 
 	// Read program headers.
 	#ifdef DEBUG
@@ -364,9 +349,6 @@ EFI_STATUS read_elf_identity(IN EFI_FILE* const kernel_img_file,
 }
 
 
-/**
- * validate_elf_identity
- */
 EFI_STATUS validate_elf_identity(IN UINT8* const elf_identity_buffer)
 {
 	if((elf_identity_buffer[EI_MAG0] != 0x7F) ||
@@ -375,27 +357,6 @@ EFI_STATUS validate_elf_identity(IN UINT8* const elf_identity_buffer)
 		(elf_identity_buffer[EI_MAG3] != 0x46)) {
 		debug_print_line(L"Fatal Error: Invalid ELF header\n");
 		return EFI_INVALID_PARAMETER;
-	}
-
-	if(elf_identity_buffer[EI_CLASS] == ELF_FILE_CLASS_32) {
-		#ifdef DEBUG
-			debug_print_line(L"Debug: Found 32bit executable\n");
-		#endif
-	} else if(elf_identity_buffer[EI_CLASS] == ELF_FILE_CLASS_64) {
-		#ifdef DEBUG
-			debug_print_line(L"Debug: Found 64bit executable\n");
-		#endif
-	} else {
-		debug_print_line(L"Fatal Error: Invalid executable\n");
-
-		return EFI_UNSUPPORTED;
-	}
-
-	if(elf_identity_buffer[EI_DATA] != 1) {
-		debug_print_line(L"Fatal Error: Only LSB ELF executables "
-			"current supported\n");
-
-		return EFI_INCOMPATIBLE_VERSION;
 	}
 
 	return EFI_SUCCESS;

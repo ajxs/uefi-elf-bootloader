@@ -126,8 +126,6 @@ VOID print_elf_file_info(IN VOID* const header_ptr,
  * @brief Reads the ELF file headers.
  * Reads the ELF file header and program headers into memory.
  * @param[in]    kernel_img_file The Kernel EFI file entity to read from.
- * @param[in]    file_class The ELF file class, whether the program
- *               is 32 or 64bit.
  * @param[out]   kernel_header_buffer The buffer to read the kernel header into.
  * @param[out]   kernel_program_headers_buffer The buffer to read the
  *               kernel program headers into.
@@ -136,9 +134,8 @@ VOID print_elf_file_info(IN VOID* const header_ptr,
  * @retval other          Any other value is an EFI error code.
  */
 EFI_STATUS read_elf_file(IN EFI_FILE* const kernel_img_file,
-	IN Elf_File_Class const file_class,
-	OUT VOID** kernel_header_buffer,
-	OUT VOID** kernel_program_headers_buffer);
+	OUT Elf64_Ehdr** kernel_header_buffer,
+	OUT Elf64_Phdr** kernel_program_headers_buffer);
 
 /**
  * @brief Reads the identity buffer of an ELF file.

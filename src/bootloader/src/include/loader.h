@@ -37,7 +37,6 @@ EFI_STATUS load_segment(IN EFI_FILE* const kernel_img_file,
  * @brief Loads the ELF program segments.
  * Loads the Kernel ELF binary's program segments into memory.
  * @param[in] kernel_img_file The Kernel EFI file entity to read from.
- * @param[in] file_class The ELF file class, whether the program is 32 or 64bit.
  * @param[in] kernel_header_buffer The Kernel header buffer.
  * @param[in] kernel_program_headers_buffer The kernel program headers buffer.
  * @return The program status.
@@ -45,8 +44,7 @@ EFI_STATUS load_segment(IN EFI_FILE* const kernel_img_file,
  * @retval other          Any other value is an EFI error code.
  */
 EFI_STATUS load_program_segments(IN EFI_FILE* const kernel_img_file,
-	IN Elf_File_Class const file_class,
-	IN VOID* const kernel_header_buffer,
-	IN VOID* const kernel_program_headers_buffer);
+	IN Elf64_Ehdr* const kernel_header_buffer,
+	IN Elf64_Phdr* const kernel_program_headers_buffer);
 
 #endif

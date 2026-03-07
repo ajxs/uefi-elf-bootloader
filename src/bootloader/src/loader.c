@@ -22,6 +22,31 @@
  */
 #define PROMPT_FOR_INPUT_BEFORE_REBOOT_ON_FATAL_ERROR 1
 
+static EFI_STATUS validate_kernel_image_is_loadable(UINT8* elf_identity_buffer)
+{
+	if(elf_identity_buffer[EI_CLASS] == ELF_FILE_CLASS_32) {
+		debug_print_line(L"Fatal Error: 32-bit executable not supported\n");
+
+		return EFI_UNSUPPORTED;
+	} else if(elf_identity_buffer[EI_CLASS] == ELF_FILE_CLASS_64) {
+		#ifdef DEBUG
+			debug_print_line(L"Debug: Found 64bit executable\n");
+		#endif
+	} else {
+		debug_print_line(L"Fatal Error: Invalid executable\n");
+
+		return EFI_UNSUPPORTED;
+	}
+
+	if(elf_identity_buffer[EI_DATA] != 1) {
+		debug_print_line(L"Fatal Error: Only LSB ELF executables supported\n");
+
+		return EFI_INCOMPATIBLE_VERSION;
+	}
+
+	return EFI_SUCCESS;
+}
+
 /**
  * load_segment
  */
@@ -140,24 +165,17 @@ EFI_STATUS load_segment(IN EFI_FILE* const kernel_img_file,
  * load_program_segments
  */
 EFI_STATUS load_program_segments(IN EFI_FILE* const kernel_img_file,
-	IN Elf_File_Class const file_class,
-	IN VOID* const kernel_header_buffer,
-	IN VOID* const kernel_program_headers_buffer)
+	IN Elf64_Ehdr* const kernel_header_buffer,
+	IN Elf64_Phdr* const kernel_program_headers_buffer)
 {
 	/** Program status. */
 	EFI_STATUS status;
 	/** The number of program headers. */
-	UINT16 n_program_headers = 0;
+	const UINT16 n_program_headers = kernel_header_buffer->e_phnum;
 	/** The number of segments loaded. */
 	UINT16 n_segments_loaded = 0;
 	/** Program section iterator. */
 	UINTN p = 0;
-
-	if(file_class == ELF_FILE_CLASS_32) {
-		n_program_headers = ((Elf32_Ehdr*)kernel_header_buffer)->e_phnum;
-	} else if(file_class == ELF_FILE_CLASS_64) {
-		n_program_headers = ((Elf64_Ehdr*)kernel_header_buffer)->e_phnum;
-	}
 
 	// Exit if there are no executable sections in the kernel image.
 	if(n_program_headers == 0) {
@@ -172,45 +190,21 @@ EFI_STATUS load_program_segments(IN EFI_FILE* const kernel_img_file,
 		debug_print_line(L"Debug: Loading %u segments\n", n_program_headers);
 	#endif
 
+	/** Program headers pointer. */
+	Elf64_Phdr* program_headers = kernel_program_headers_buffer;
 
-	if(file_class == ELF_FILE_CLASS_32) {
-		/** Program headers pointer. */
-		Elf32_Phdr* program_headers = (Elf32_Phdr*)kernel_program_headers_buffer;
-
-		for(p = 0; p < n_program_headers; p++) {
-			if(program_headers[p].p_type == PT_LOAD) {
-				status = load_segment(kernel_img_file,
-					program_headers[p].p_offset,
-					program_headers[p].p_filesz,
-					program_headers[p].p_memsz,
-					program_headers[p].p_paddr);
-				if(EFI_ERROR(status)) {
-					// Error has already been printed in the case that loading an
-					// individual segment failed.
-					return status;
-				}
-
-				// Increment the number of segments loaded.
-				n_segments_loaded++;
+	for(p = 0; p < n_program_headers; p++) {
+		if(program_headers[p].p_type == PT_LOAD) {
+			status = load_segment(kernel_img_file,
+				program_headers[p].p_offset,
+				program_headers[p].p_filesz,
+				program_headers[p].p_memsz,
+				program_headers[p].p_paddr);
+			if(EFI_ERROR(status)) {
+				return status;
 			}
-		}
-	} else if(file_class == ELF_FILE_CLASS_64) {
-		/** Program headers pointer. */
-		Elf64_Phdr* program_headers = (Elf64_Phdr*)kernel_program_headers_buffer;
 
-		for(p = 0; p < n_program_headers; p++) {
-			if(program_headers[p].p_type == PT_LOAD){
-				status = load_segment(kernel_img_file,
-					program_headers[p].p_offset,
-					program_headers[p].p_filesz,
-					program_headers[p].p_memsz,
-					program_headers[p].p_paddr);
-				if(EFI_ERROR(status)) {
-					return status;
-				}
-
-				n_segments_loaded++;
-			}
+			n_segments_loaded++;
 		}
 	}
 
@@ -238,13 +232,11 @@ EFI_STATUS load_kernel_image(IN EFI_FILE* const root_file_system,
 	/** The kernel file handle. */
 	EFI_FILE* kernel_img_file;
 	/** The kernel ELF header buffer. */
-	VOID* kernel_header = NULL;
+	Elf64_Ehdr* kernel_header_buffer = NULL;
 	/** The kernel program headers buffer. */
-	VOID* kernel_program_headers = NULL;
+	Elf64_Phdr* kernel_program_headers_buffer = NULL;
 	/** The ELF file identity buffer. */
 	UINT8* elf_identity_buffer = NULL;
-	/** The ELF file class. */
-	Elf_File_Class file_class = ELF_FILE_CLASS_NONE;
 
 	#ifdef DEBUG
 		debug_print_line(L"Debug: Reading kernel image file\n");
@@ -258,19 +250,22 @@ EFI_STATUS load_kernel_image(IN EFI_FILE* const root_file_system,
 	}
 
 	// Read ELF Identity.
-	// From here we can validate the ELF executable, as well as determine the
-	// file class.
+	// From here we can validate the compatibility of the kernel.
 	status = read_elf_identity(kernel_img_file, &elf_identity_buffer);
 	if(check_for_fatal_error(status, L"Error reading executable identity")) {
 		return status;
 	}
 
-	file_class = elf_identity_buffer[EI_CLASS];
-
-	// Validate the ELF file.
+	// Validate the ELF file is valid.
 	status = validate_elf_identity(elf_identity_buffer);
 	if(EFI_ERROR(status)) {
 		// Error message printed in validation function.
+		return status;
+	}
+
+	// Validate the file is loadable.
+	status = validate_kernel_image_is_loadable(elf_identity_buffer);
+	if(EFI_ERROR(status)) {
 		return status;
 	}
 
@@ -286,25 +281,27 @@ EFI_STATUS load_kernel_image(IN EFI_FILE* const root_file_system,
 
 
 	// Read the ELF file and program headers.
-	status = read_elf_file(kernel_img_file, file_class,
-		&kernel_header, &kernel_program_headers);
+	status = read_elf_file(
+		kernel_img_file,
+		&kernel_header_buffer,
+		&kernel_program_headers_buffer
+	);
 	if(check_for_fatal_error(status, L"Error reading ELF file")) {
 		return status;
 	}
 
 	#ifdef DEBUG
-		print_elf_file_info(kernel_header, kernel_program_headers);
+		print_elf_file_info(kernel_header_buffer, kernel_program_headers_buffer);
 	#endif
 
 	// Set the kernel entry point to the address specified in the ELF header.
-	if(file_class == ELF_FILE_CLASS_32) {
-		*kernel_entry_point = ((Elf32_Ehdr*)kernel_header)->e_entry;
-	} else if(file_class == ELF_FILE_CLASS_64) {
-		*kernel_entry_point = ((Elf64_Ehdr*)kernel_header)->e_entry;
-	}
+	*kernel_entry_point = kernel_header_buffer->e_entry;
 
-	status = load_program_segments(kernel_img_file, file_class,
-		kernel_header, kernel_program_headers);
+	status = load_program_segments(
+		kernel_img_file,
+		kernel_header_buffer,
+		kernel_program_headers_buffer
+	);
 	if(EFI_ERROR(status)) {
 		// In the case that loading the kernel segments failed, the error message will
 		// have already been printed.
@@ -325,7 +322,7 @@ EFI_STATUS load_kernel_image(IN EFI_FILE* const root_file_system,
 		debug_print_line(L"Debug: Freeing kernel header buffer\n");
 	#endif
 
-	status = uefi_call_wrapper(gBS->FreePool, 1, (VOID*)kernel_header);
+	status = uefi_call_wrapper(gBS->FreePool, 1, (VOID*)kernel_header_buffer);
 	if(check_for_fatal_error(status, L"Error freeing kernel header buffer")) {
 		return status;
 	}
@@ -334,7 +331,7 @@ EFI_STATUS load_kernel_image(IN EFI_FILE* const root_file_system,
 		debug_print_line(L"Debug: Freeing kernel program header buffer\n");
 	#endif
 
-	status = uefi_call_wrapper(gBS->FreePool, 1, (VOID*)kernel_program_headers);
+	status = uefi_call_wrapper(gBS->FreePool, 1, (VOID*)kernel_program_headers_buffer);
 	if(check_for_fatal_error(status, L"Error freeing kernel program headers buffer")) {
 		return status;
 	}

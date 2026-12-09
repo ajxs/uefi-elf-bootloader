@@ -159,10 +159,6 @@ EFI_STATUS read_elf_identity(IN EFI_FILE* const kernel_img_file,
  * @return The result of the validation.
  * @retval EFI_SUCCESS               Indicates a valid ELF file.
  * @retval EFI_INVALID_PARAMETER     If the ELF file identity buffer is invalid.
- * @retval EFI_UNSUPPORTED           If the identity buffer indicates an unsupported
- *                                   filetype.
- * @retval EFI_INCOMPATIBLE_VERSION  If the identity buffer indicates an unsupported
- *                                   file type.
  */
 EFI_STATUS validate_elf_identity(IN UINT8* const elf_identity_buffer);
 

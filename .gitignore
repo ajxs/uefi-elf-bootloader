@@ -6,3 +6,4 @@ build
 *.img
 *.swo
 *.swp
+.vscode

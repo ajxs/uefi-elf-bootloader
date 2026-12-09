@@ -21,6 +21,8 @@ This project is broken down into two distinct components: The bootloader, and th
 The bootloader component of this repository, contained within the `src/bootloader` directory,  contains the basic implementation of a UEFI ELF bootloader for the x86-64 platform. The bootloader is hardcoded to load and execute a bare-metal x86-64 application located at `/kernel.elf` on the boot media.
 This path can be modifid from within the `src/bootloader/src/include/bootloader.h` file by modifying the `KERNEL_INCLUDE_PATH` preprocessor directive.
 
+The kernel is loaded into whatever physical memory UEFI has free, since the address it was linked at may already be in use. Before jumping to the kernel the bootloader switches to its own page tables, which identity-map the first 512GB of physical memory and map the kernel's virtual addresses to where it was loaded. The kernel must therefore be linked below 512GB.
+
 The bootloader will output debugging information over the system's serial port, if present. Otherwise VGA output will be used.
 
 The bootloader passes a `Kernel_Boot_Info` struct to the loaded kernel containing basic system information, such as the memory map. This struct is defined within the `src/bootloader/src/include/bootloader.h` header file. This implementation is not tied to any specific architecture.

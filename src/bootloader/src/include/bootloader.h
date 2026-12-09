@@ -63,20 +63,28 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle,
 
 /**
  * @brief Loads the Kernel binary image into memory.
- * This will load the Kernel binary image and validates it. If the kernel binary
- * is valid its executable program segments are loaded into memory.
- * @param[in]   root_file_system The root file system FILE entity to load the
- *              kernel binary from.
+ * Validates the Kernel ELF binary, then allocates a contiguous block of
+ * physical memory at any available address and loads the executable program
+ * segments into it. The physical base, virtual base, and image size are
+ * returned for use in setting up page tables.
+ * @param[in]   root_file_system      The root file system FILE entity.
  * @param[in]   kernel_image_filename The kernel filename on the boot partition.
- * @param[out]  kernel_entry_point The virtual memory address of the kernel's
- *   entry point.
+ * @param[out]  kernel_entry_point    Virtual address of the kernel entry point
+ *                                    (from the ELF e_entry field).
+ * @param[out]  kernel_physical_base  Physical address of the kernel allocation.
+ * @param[out]  kernel_virtual_base   Virtual base address (lowest p_vaddr,
+ *                                    rounded down to a page).
+ * @param[out]  kernel_image_size     Total memory footprint of the kernel image.
  * @return The program status.
  * @retval EFI_SUCCESS    If the function executed successfully.
  * @retval other          Any other value is an EFI error code.
  */
 EFI_STATUS load_kernel_image(IN EFI_FILE* const root_file_system,
 	IN CHAR16* const kernel_image_filename,
-	OUT EFI_VIRTUAL_ADDRESS* kernel_entry_point);
+	OUT EFI_VIRTUAL_ADDRESS* kernel_entry_point,
+	OUT EFI_PHYSICAL_ADDRESS* kernel_physical_base,
+	OUT EFI_VIRTUAL_ADDRESS* kernel_virtual_base,
+	OUT UINTN* kernel_image_size);
 
 /**
  * @brief Pauses the program while waiting for input.

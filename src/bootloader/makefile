@@ -53,6 +53,7 @@ C_SOURCES := ${SRC_DIR}/elf.c    \
 	${SRC_DIR}/loader.c            \
 	${SRC_DIR}/memory_map.c        \
 	${SRC_DIR}/main.c              \
+	${SRC_DIR}/paging.c            \
 	${SRC_DIR}/serial.c
 
 AS_SOURCES :=

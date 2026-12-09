@@ -18,8 +18,9 @@
 #include <error.h>
 #include <fs.h>
 #include <graphics.h>
-#include <serial.h>
 #include <memory_map.h>
+#include <paging.h>
+#include <serial.h>
 
 #define TARGET_SCREEN_WIDTH     1024
 #define TARGET_SCREEN_HEIGHT    768
@@ -66,8 +67,16 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle,
 	 * This is the file root from which the kernel binary will be loaded.
 	 */
 	EFI_FILE* root_file_system;
-	/** The kernel entry point address. */
-	EFI_PHYSICAL_ADDRESS kernel_entry_point = 0;
+	/** The kernel entry point address (virtual, from ELF e_entry). */
+	EFI_VIRTUAL_ADDRESS kernel_entry_point = 0;
+	/** Physical base address of the kernel allocation. */
+	EFI_PHYSICAL_ADDRESS kernel_physical_base = 0;
+	/** Virtual base address the kernel was linked at. */
+	EFI_VIRTUAL_ADDRESS kernel_virtual_base = 0;
+	/** Total memory footprint of the kernel image. */
+	UINTN kernel_image_size = 0;
+	/** Physical address of the PML4 page table, for writing to CR3. */
+	EFI_PHYSICAL_ADDRESS pml4_address = 0;
 	/** The EFI memory map descriptor. */
 	EFI_MEMORY_DESCRIPTOR* memory_map = NULL;
 	/** The memory map key. */
@@ -199,8 +208,14 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle,
 		debug_print_line(L"Debug: Loading Kernel image\n");
 	#endif
 
-	status = load_kernel_image(root_file_system, KERNEL_EXECUTABLE_PATH,
-		&kernel_entry_point);
+	status = load_kernel_image(
+		root_file_system,
+		KERNEL_EXECUTABLE_PATH,
+		&kernel_entry_point,
+		&kernel_physical_base,
+		&kernel_virtual_base,
+		&kernel_image_size
+	);
 	if(EFI_ERROR(status)) {
 		// In the case that loading the kernel image failed, the error message will
 		// have already been printed.
@@ -218,6 +233,24 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle,
 
 	status = close_graphic_output_service();
 	if(check_for_fatal_error(status, L"Error closing Graphics Output service")) {
+		return status;
+	}
+
+	#ifdef DEBUG
+		debug_print_line(L"Debug: Closed Graphics Output Service handles\n");
+	#endif
+
+	// Build page tables before the final memory map fetch.
+	// Identity-maps physical memory and remaps the kernel's virtual address
+	// range to its physical location, enabling position-independent loading.
+	status = setup_kernel_paging(
+		kernel_physical_base,
+		kernel_virtual_base,
+		kernel_image_size,
+		&pml4_address
+	);
+	if(EFI_ERROR(status)) {
+		// Error has already been printed.
 		return status;
 	}
 
@@ -264,9 +297,14 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle,
 	boot_info.memory_map_size = memory_map_size;
 	boot_info.memory_map_descriptor_size = descriptor_size;
 
+	// Switch to the kernel's page tables. The identity mapping ensures the
+	// bootloader's current instruction pointer and stack remain valid
+	// immediately after this write. The kernel's virtual address range is now
+	// mapped to wherever the kernel was physically loaded.
+	__asm__ volatile("mov %0, %%cr3" : : "r"(pml4_address) : "memory");
+
 	// Cast pointer to kernel entry.
 	kernel_entry = (void (*)(Kernel_Boot_Info*))kernel_entry_point;
-	// Jump to kernel entry.
 	kernel_entry(&boot_info);
 
 	// Return an error if this code is ever reached.
